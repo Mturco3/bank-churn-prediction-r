@@ -2,3 +2,7 @@
 .Rhistory
 .RData
 .Ruserdata
+Resources/
+bank_churn_report.html
+bank_churn_report.pdf
+bank_churn_report_files/

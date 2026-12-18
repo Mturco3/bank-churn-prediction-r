@@ -30,7 +30,7 @@ library(RColorBrewer)
 Correctly importing data is crucial, and setting colClasses = "character" during the import process can prevent R from automatically converting data types. This approach ensures that all information, such as leading zeros, is preserved exactly as it appears in the source file. For instance, when importing a CSV file without losing leading zeros or unintentionally converting data:
 
 ```{r}
-Data = read.csv2("./Dataset/bank_accounts_train.csv", 
+Data = read.csv2("data/raw/bank_accounts_train.csv", 
                  header = T, 
                  sep = ",", 
                  colClasses = "character")
@@ -920,7 +920,7 @@ best_model = logit_fit_aic1
 
 ### Import Dataset
 ```{r}
-TestData = read.csv2("./Dataset/bank_accounts_test.csv", 
+TestData = read.csv2("data/raw/bank_accounts_test.csv", 
                  header = T, 
                  sep = ",", 
                  colClasses = "character")
@@ -964,7 +964,7 @@ predicted_prob <- predict(best_model,
 head(predicted_prob)
 
 ##Write the .csv file that contains the predicted probabilities.
-write.csv(predicted_prob, "my_prob.csv", row.names = F)
+write.csv(predicted_prob, "Outputs/my_prob.csv", row.names = F)
 
 ```
 # 6 TRESHOLD CHOICE
