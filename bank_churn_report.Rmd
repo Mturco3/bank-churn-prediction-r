@@ -1,19 +1,21 @@
 ---
 title: "Data Analysis for Business Project"
-author: "STATBIZ"
-date: "2024-04-09"
+author: "Michele Turco, Edoardo Brown, Giulio Presaghi, Irene Benvenuti (group STATBIZ)"
+date: "2024-04-09, revised 2026-12"
 output:
-  pdf_document: default
   html_document: default
+  pdf_document: default
 ---
 
 # Introduction
 
 The dataset contains information about bank customers. The goal is to predict whether a customer will close his credit card account, in that case the bank may try to propose more convenient services and prevent the client from leaving the bank.
 
+This report is our group midterm project for the Data Analysis for Business course at LUISS (2024). Part I covers data cleaning, exploratory analysis, logistic regression, k-NN, model selection with respect to the AUC and the choice of the classification threshold. The text and code were revised in 2026 to fix errors in the original submission.
+
 # Setup
 
-In order to run all the chunks below, the following libraries need to be imported. However, for the sake of simplicity, the code is not displayed in the generated pdf file.
+In order to run all the chunks below, the following libraries need to be imported. Some chunks are hidden in the rendered report to keep it readable; all the code is in the .Rmd file.
 
 ```{r, warning=FALSE, message=FALSE}
 
@@ -39,7 +41,7 @@ Data = read.csv2("data/raw/bank_accounts_train.csv",
 
 # Data Preprocessing
 
-In first place, we drop the first line since it is a pure identifier and it has no impact on the goal of the analysis. Then, we describe the variables present in the dataset.
+First, we drop the first column (CLIENTNUM) since it is a pure identifier and it has no impact on the goal of the analysis. Then, we describe the variables present in the dataset.
 
 ```{r}
 
@@ -49,7 +51,9 @@ str(Data)
 ```
 
 From the output, we infer that we have 15 numerical variables, 4 categorical variables and our target variable "Closed_Account".
-Next, we will convert the numerical variables to numeric types and the categorical variables to factors to ensure they are appropriately processed during our analysis."
+Next, we will convert the numerical variables to numeric types and the categorical variables to factors to ensure they are appropriately processed during our analysis.
+
+**Data quality note.** Three ratio variables, Total_Amt_Chng_Q4_Q1, Total_Ct_Chng_Q4_Q1 and Avg_Utilization_Ratio, have lost their decimal point in the course data file (for example, a ratio of 0.736 is stored as 736 and 0.74 as 74). Their values are therefore on mixed scales and cannot be restored exactly. We keep them as provided, so results that depend on these three variables should be read with caution.
 
 ```{r}
 variables = colnames(Data) # With this line we have a vector of our variables
@@ -249,8 +253,8 @@ ggplot(Data, aes(x = Card_Category, fill = as.factor(Closed_Account))) +
 
 ```
 
-From the analysis of the categorical variables in our dataset, it's evident that there's a significant imbalance in the target variable — the number of people closing accounts is consistently below 20% across all categories. This skew could present challenges when building predictive models, as there’s a smaller pool of closure events to learn from. Moreover, none of the categories across our variables show a disproportionate tendency towards account closure, indicating no single categorical predictor strongly influences churn.
-A point of concern is the presence of 'Unknown' values within 'Educational_Level' and 'Marital_Status'. These entries, which represent a lack of data, might complicate our analysis. They introduce a level of uncertainty that could distort the models' predictions, making them less reliable. It’s crucial to address these anomalies to mitigate their potential impact on the predictive performance of our models.
+From the analysis of the categorical variables in our dataset, it's evident that there's a significant imbalance in the target variable — the share of closed accounts stays below 20% in almost every category (17% for women and 14% for men, for example). This skew could present challenges when building predictive models, as there’s a smaller pool of closure events to learn from. The highest shares appear in small groups, such as Platinum card holders (25%, but only 16 customers) and customers with a doctorate (21%), so no single category shows a strong and reliable link with churn.
+A point of concern is the presence of 'Unknown' values within 'Education_Level' and 'Marital_Status'. These entries, which represent a lack of data, might complicate our analysis. They introduce a level of uncertainty that could distort the models' predictions, making them less reliable. It’s crucial to address these anomalies to mitigate their potential impact on the predictive performance of our models.
 
 
 We can now proceed with a graphical exploration (including also the computation of basic stats) for our Numerical Variables.
@@ -276,7 +280,7 @@ for(i in 1:length(numerical_variables)){
 
 ```
 
-The density plots suggest that most numerical variables in our dataset have symmetric distributions, as indicated by the mean and median being closely aligned. This symmetry is visually confirmed by the density plots. Only a few variables, like Credit_Limit, Avg_Open_To_Buy, and Avg_Utilization_Ratio, exhibit significant skewness, with tails stretching to the left or right. However, even for these skewed distributions, the mean and median remain relatively close to one another, implying that the skewness is not excessively pronounced. This nearness of mean and median values across most variables indicates a data set with generally well-behaved, symmetric distributions.
+The histograms show that about half of the numerical variables are roughly symmetric, with mean and median close together (for example Customer_Age, Months_on_book and Dependent_count). Credit_Limit, Avg_Open_To_Buy and Total_Trans_Amt are clearly right-skewed, with the mean above the median and a long right tail. The three ratio variables also reflect the mixed scales described in the data quality note.
 
 ### Correlation Matrix
 
@@ -295,7 +299,7 @@ par(mar = c(5, 4, 4, 2) + 0.1) # Default size
 
 ```
 
-From the correlation matrix we can clearly see some relevant correlations that make us think of a possible deletion. In particular we are searching for variables that are highly correlated so that we can discard one of them in order to avoid multicollinearity. It is worth to considering the relation between "Months_on_Book" and "Customer_Age","Total_Trans_Ct" and "Total_Trans_Amt", "Credit_Limit" and "Avg_Open_to_Buy". The most relevant one is the relation between "Credit_Limit" and "Avg_Open_to_Buy".However, we will just take into account these findings without any further modification to the original dataset.
+From the correlation matrix we can clearly see some relevant correlations that make us think of a possible deletion. In particular we are searching for variables that are highly correlated so that we can discard one of them in order to avoid multicollinearity. It is worth considering the relation between "Months_on_Book" and "Customer_Age","Total_Trans_Ct" and "Total_Trans_Amt", "Credit_Limit" and "Avg_Open_to_Buy". The most relevant one is the relation between "Credit_Limit" and "Avg_Open_to_Buy". However, we will just take into account these findings without any further modification to the original dataset.
 
 ## Correlation with target variable
 
@@ -345,7 +349,7 @@ cat("Rows with NA before preprocessing:", rows_with_na, "\n")
 
 ```
 
-The dataset contains a considerable number of rows with missing values, predominantly within two variables. Discarding these rows would significantly reduce our dataset and potentially introduce bias by removing valuable information. Therefore, a preferable approach is to replace each 'Unknown' value with the mode of its respective variable. This strategy maintains the dataset's integrity and avoids the information loss that would occur with row deletion. The mode is the most frequent value in a variable, ensuring that we impute a statistically common category, which preserves the underlying distribution and relationships between variables. Moreover, using the mode for imputation is particularly suitable for categorical data, where mean or median replacements are not applicable
+The dataset contains a considerable number of rows with missing values, all within two variables (Education_Level and Marital_Status). Discarding these rows would significantly reduce our dataset and potentially introduce bias by removing valuable information. Therefore, a preferable approach is to replace each 'Unknown' value with the mode of its respective variable. This strategy maintains the dataset's integrity and avoids the information loss that would occur with row deletion. The mode is the most frequent value in a variable, ensuring that we impute a statistically common category, which preserves the underlying distribution and relationships between variables. Moreover, using the mode for imputation is particularly suitable for categorical data, where mean or median replacements are not applicable.
 
 To avoid information leaking from the validation and test data into the models, the modes are computed on the training split only (section 4) and then used to fill the missing values in the training, validation and test sets.
 
@@ -383,9 +387,9 @@ summary(gender_income_model)
 
 ```
 
-Intercept: The estimated probability of an account being closed when Income is 0 and Gender is Female is -1.5474767. This is statistically significant with a very low p-value (< 2e-16), indicating strong evidence against the null hypothesis of no effect.This is something that we could have expected considering the highly unbalanced distribution of the target variable, as stated in the EDA process.
+Intercept: the estimated log-odds of closing the account for a woman with an Income of 0 is -1.547, which corresponds to a probability of about 17.5%. It is highly significant (p < 2e-16). Since Income has almost no effect, the intercept mainly reflects the low share of closed accounts among women seen in the EDA.
 
-Income: The coefficient for Income is -0.0001008 and is not statistically significant (p-value 0.89207), suggesting that this variables does not have a strong effect on the probability of account closure. It is important to state that this hypothesis was already been made during the EDA, when we saw that the correlation between the target variable and "Income" was one of the lowest.
+Income: The coefficient for Income is -0.0001008 and is not statistically significant (p-value 0.89207), suggesting that this variable does not have a strong effect on the probability of account closure. This was already suggested by the EDA, when we saw that the correlation between the target variable and "Income" was one of the lowest.
 
 Gender: The coefficient for GenderM is -0.3990676, indicating that being male is associated with a lower likelihood of closing an account compared to being female. In addition, this effect is statistically significant (p-value 0.00577), suggesting it's not due to random chance. This is a surprising outcome since even if there is a slightly higher proportion of churn for females (also highlighted in our EDA), it was not expected to have this impact.
 
@@ -477,9 +481,8 @@ print(prop.table(table(val_data$Closed_Account)))
 
 In this scenario, the distribution of the target variable is quite similar across the different sets.
 
-KNN is a model that requires both numerical and scaled data. The first prerequisite is satisfied in any case, being Total Trans Amt and Total Trans Ct both numerical variables. 
-Initially, in order to find the best number of neighbors k to use in k-NN, we instantiated a range for k in which it was possible to perform a greedy search.
-As a second step, the model was trained with all the different hyper parameters in the range and the associated accuracy and sensitivity obtained on the validation set were stored. 
+k-NN needs numerical and scaled predictors. Total_Trans_Amt and Total_Trans_Ct are both numerical, and we scale them with the mean and standard deviation of the training split, so that no information from the validation set is used.
+We then fit k-NN for every k from 1 to 25 and store the accuracy, sensitivity and specificity obtained on the validation set.
 * In order to compute the sensitivity we used a code chunk that is not visible in the report.
 
 ```{r, include=FALSE}
@@ -558,7 +561,7 @@ cat("Chosen k (highest balanced accuracy):", best_k, "\n",
     "Sensitivity:", round(sensitivity_scores[best_k], 4), "\n",
     "Specificity:", round(specificity_scores[best_k], 4), "\n")
 ```
-Given the high imbalance in our dataset, we've prioritized sensitivity in our selection criteria because minimizing false negatives—thus reducing missed positives—is crucial for our analysis. Especially in a banking context, identifying a false positive (predicting a customer will leave who doesn't) is preferable to overlooking a false negative (failing to predict a customer's departure). Therefore, the plot suggests selecting the best k value based on sensitivity, which is our priority. Yet, the optimal choice likely involves balancing sensitivity with accuracy, favoring the former without disregarding the latter.
+Accuracy alone is misleading with an imbalanced target, because predicting that no customer closes the account already gives about 85% accuracy on the validation set. Sensitivity alone favours very small values of k (k = 2 here), which follow the noise of the training data. We therefore choose k by balanced accuracy, the mean of sensitivity and specificity, which weights both classes equally. The best value is k = 11, with balanced accuracy 0.789, accuracy 0.913 (also the highest accuracy in the range) and sensitivity 0.613.
 
 # 5 Best Model Selection
 
@@ -590,7 +593,7 @@ anova(logit_fit_0, logit_fit_baseline, test = "Chisq")
 
 ```
 
-The difference in deviance between the full model and the null model is 2233.5, with 26 degrees of freedom, and this difference is highly significant (p < 0.00000000000000022). This significant result suggests that including predictors in the full model offers a much better fit to the data compared to the null model, which includes no predictors.
+The difference in deviance between the full model and the null model is 2271.8, with 26 degrees of freedom, and this difference is highly significant (p < 0.00000000000000022). This significant result suggests that including predictors in the full model offers a much better fit to the data compared to the null model, which includes no predictors.
 
 ## Variable Selection with AIC and BIC
 
@@ -609,20 +612,13 @@ logit_fit_aic1 <- step(glm(Closed_Account ~ 1,
                        direction = "forward")
 ```
 
-The variable excluded by the forward selection, which obtains the best (least value) AIC=2867.02, are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Gender.
-
 Backward selection:
 ```{r, message=FALSE, warning=FALSE, results='hide'}
 # Backward
 logit_fit_aic2 <- step(logit_fit_baseline,
-                       direction = "backward") 
+                       direction = "backward")
 
 ```
-
-The variable excluded by the backward selection, which obtains the best (least value) AIC=2880.5: are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Gender. 
-In this case, the two selection process eliminates the same variable and obtain the same AIC score.
 
 Both directions:
 ```{r, message=FALSE, warning=FALSE, results='hide'}
@@ -630,21 +626,6 @@ Both directions:
 logit_fit_aic3 <- step(logit_fit_baseline,
                        direction = "both")
 ```
-
-The variable excluded by the selection in both directions, which obtains the best (least value) AIC=2867.02: are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Gender. 
-
-As a general principle, in order to select the best model, we identify the one with the lowest number of covariates:
-
-```{r, warning=FALSE}
-
-print(length(coefficients(logit_fit_aic1)))
-print(length(coefficients(logit_fit_aic2)))
-print(length(coefficients(logit_fit_aic3)))
-
-```
-
-However, in this specific case, every procedure basing on AIC gives the best (lest) AIC score of 2867.02, excluding the same predictors.
 
 ### Stepwise variable selection (based on BIC) 
 
@@ -660,20 +641,14 @@ logit_fit_bic1 <- step(glm(Closed_Account ~ 1,
                        k = log(nrow(train_data)))
 ```
 
-The variables excluded by the forward selection, which obtains the best (least value) AIC=2953.44, are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Educational_Level. The result is really similar to the one obtained in the selection based on aic, except for the fact that Educational Level is excluded instead of Gender.
-
 Backward selection:
 ```{r, message=FALSE, warning=FALSE, results='hide'}
 # Backward
 logit_fit_bic2 <- step(logit_fit_baseline,
                        direction = "backward",
-                       k = log(nrow(train_data)))  
+                       k = log(nrow(train_data)))
 
 ```
-
-The variable excluded by the backward selection, which obtains the best (least value) AIC=2953.44: are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Educational_Level.
 
 Both directions:
 ```{r, message=FALSE, warning=FALSE, results='hide'}
@@ -683,21 +658,25 @@ logit_fit_bic3 <- step(logit_fit_baseline,
                        k = log(nrow(train_data)))
 ```
 
-The variable excluded by the selection in both directions, which obtains the best (least value) AIC=2953.44: are the following:
-Income, Customer_Age, Months_on_book, Avg_Open_To_Buy, Credit_Limit, Avg_Utilization_Ratio, Card_Category and Educational_Level.
+We compare the six selected models:
 
 ```{r, warning=FALSE}
+stepwise_models <- list(AIC_forward = logit_fit_aic1, AIC_backward = logit_fit_aic2, AIC_both = logit_fit_aic3,
+                        BIC_forward = logit_fit_bic1, BIC_backward = logit_fit_bic2, BIC_both = logit_fit_bic3)
+all_terms <- attr(terms(logit_fit_baseline), "term.labels")
 
-print(length(coefficients(logit_fit_bic1)))
-print(length(coefficients(logit_fit_bic2)))
-print(length(coefficients(logit_fit_bic3)))
+data.frame(AIC = round(sapply(stepwise_models, AIC), 2),
+           BIC = round(sapply(stepwise_models, BIC), 2),
+           Coefficients = sapply(stepwise_models, function(m) length(coefficients(m))),
+           Excluded = sapply(stepwise_models, function(m) length(setdiff(all_terms, attr(terms(m), "term.labels")))))
 
+cat("Excluded variables:", setdiff(all_terms, attr(terms(logit_fit_aic1), "term.labels")), sep = "\n  ")
 ```
 
-Also in this case, every procedure basing on BIC gives the best (lest) AIC score 2953.44 (similar to best AIC output by the procedure basing on AIC itself). Consequently, we can consider each model as equal with each other.
+All six procedures, based on AIC or BIC and in every direction, select the same model: 13 coefficients, AIC = 2867.02 and BIC = 2953.44. They exclude the same 8 variables and keep Gender.
 
 After thorough variable analysis using AIC and BIC we determined that certain variables do not contribute meaningfully to our model's objectives. Specifically, we identified "Customer_Age", "Months_on_book", "Card_Category", "Income", "Credit_Limit", "Avg_Utilization_Ratio", "Avg_Open_To_Buy", and "Education_Level" as extraneous. 
-It is important to highlight that our exploratory data analysis already revealed correlations between some variables that suggested redundancy (multicollinearity). For instance, "Avg_Open_To_Buy" and "Credit_Limit" were closely linked, as were "Months_on_book" and "Customer_Age". Additionally, most of the variable excluded such as "Income","Credit_Limit", "Customer_Age" and "Avg_Open_To_Buy" also showed a smaller correlations with our target variable.
+It is important to highlight that our exploratory data analysis already revealed correlations between some variables that suggested redundancy (multicollinearity). For instance, "Avg_Open_To_Buy" and "Credit_Limit" were closely linked, as were "Months_on_book" and "Customer_Age". Additionally, several of the excluded variables, such as "Income","Credit_Limit", "Customer_Age" and "Avg_Open_To_Buy" also showed the smallest correlations with our target variable.
 
 ## PCA 
 
@@ -769,7 +748,7 @@ grid()
 ```
 
 
-The barplot indicates that the first 11 principal components account for the majority of the total variance in the dataset, following the "elbow rule." This rule suggests selecting components up to the point where the plot of explained variance against the number of components levels off, forming an "elbow." The first component, contributing 17% of the explained variance, is the most significant, with subsequent components adding progressively less. In this way, most of the data's variability is explained while the dimensionality is minimized.
+The first component explains 17% of the variance. The explained variance drops after the eleventh component: components 12 to 15 add 2% or less each. We therefore keep the first 11 components, which together explain 95% of the variance of the 15 numerical variables.
 
 Hence, we proceed in building our model:
 
@@ -801,11 +780,9 @@ logit_pca = glm(Closed_Account ~ .,
 
 Once we have selected the best model with AIC, BIC and PCA, we are now able to test them on the validation set in order to understand which of them performs in the best way with respect to the AUC metric.
 
-Firstly, we need the ROC curves of the AIC, BIC models we developed and analyzed previously. Since the models obtained with variable selection based on AIC and BIC excluded the same variables, we used only the first one of both.
-
 ### AUC on the training set
 
-Firstly, we need the ROC curves of the AIC, BIC models we developed and analyzed previously. Since the models obtained with variable selection based on AIC and BIC excluded the same variables, we used only the first one of both. We then proceeded in the same way to analyze the performance 
+We first compute the ROC curves on the training set for the forward AIC and BIC models (which are the same model) and for the PCA model.
 
 ```{r, echo=FALSE, message=FALSE}
 
@@ -837,7 +814,7 @@ roc_pca <- pROC::roc(train_data$Closed_Account,
                      print.auc = T)
 
 ```
-On the train_set, the two models have the same ROC curve with the same AUC=0.918. Even if this is a good result, the models need to be tested on a dataset on which they have not been trained on (validation set).
+On the training set, the AIC and BIC models have the same ROC curve with AUC = 0.918. Even if this is a good result, the models need to be tested on a dataset on which they have not been trained on (validation set).
 
 The PCA model, on the other hand, has AUC=0.866, yielding a result that is not as optimal as the one obtained with the process of variable selection.
 
@@ -913,9 +890,7 @@ cat("Validation AUC - AIC model:", round(pROC::auc(roc_out_aic1), 4), "
     "Validation AUC - PCA model:", round(pROC::auc(roc_out_pca), 4), "
 ")
 ```
-The model shows a slightly reduced performance on the validation compared with the test set, which is a common occurrence in predictive modeling. However, this minor difference is not significant and points out model's strong generalization capabilities. Such generalization is crucial since it means the model doesn't just memorize the training data, but it rather learns the underlying patterns, enabling it to maintain accuracy when applied to new datasets. A significant performance drop on the validation set would signal overfitting, while the close performance metrics between the two sets in this case suggest that the model has achieved a desirable balance, neither overfitting nor underfitting. It is then capable of providing with consistent predictions on both familiar and unfamiliar data.
-
-The same line of reasoning also works for the PCA model. The performance is still smaller than the models obtained trough variable selection. Our best model is hence the one found with aic.
+On the validation set, the AIC/BIC model reaches AUC = 0.916, almost the same as on the training set (0.918), so there is no sign of overfitting. The PCA model reaches 0.860 (0.866 on the training set), below the model found by variable selection. Since the AIC and BIC procedures give the same model, we use the AIC one as our best model.
 
 ```{r}
 best_model = logit_fit_aic1
@@ -933,7 +908,7 @@ TestData = read.csv2("data/raw/bank_accounts_test.csv",
 
 ### Preprocessing on Test Dataset
 
-We need to remove the Unknown values in the same way we have done for the training set.
+We recode the Unknown values as NA and fill them with the modes of the training split, as for the validation set.
 
 ```{r}
 #Encode NaN values
@@ -969,10 +944,10 @@ head(predicted_prob)
 write.csv(predicted_prob, "Outputs/my_prob.csv", row.names = F)
 
 ```
-# 6 TRESHOLD CHOICE
+# 6 Threshold Choice
 
-First of all, a set of thresholds will be used to perform a greedy search for the optimal value. Then, the function calculate_metrics is set up to apply each threshold to the model's predicted probabilities. For each threshold, it calculates the predicted binary outcomes (1 for event occurrence, 0 for non-occurrence) and constructs a confusion matrix to tabulate the true positives, true negatives, false positives, and false negatives.
-The function performance metrics computes in addittion key performance metrics such as accuracy, precision, recall (sensitivity), and F1 score to evaluate the model's performance at each threshold.
+The bank's outcome depends on the decision made for each customer: a customer who receives the offer stays and is worth 20; a customer without the offer is worth 50 if they stay and costs 50 if they close the account. With these values, making the offer pays off when the predicted probability p of closing the account exceeds 0.3, because 20 > 50(1 - p) - 50p holds for p > 0.3.
+We check this on the validation set. For every threshold from 0.01 to 0.99, the function calculate_metrics classifies the customers with the best model, builds the confusion matrix and computes the financial gain, together with accuracy, precision, recall (sensitivity) and F1 score.
 ```{r, warning=FALSE}
 # Thresholds choices: a fine grid between 0.01 and 0.99
 thresholds <- round(seq(0.01, 0.99, by = 0.01), 2)
@@ -1008,7 +983,7 @@ calculate_metrics <- function(tt) {
 }
 ```
 
-We can then shows the result and comment them:
+The results for a few thresholds and the gain curve are shown below:
 
 ```{r, warning=FALSE}
 
@@ -1035,16 +1010,6 @@ abline(v = best_threshold, lty = 2, col = "red")
 abline(h = no_offer_gain, lty = 3)
 
 ```
-In our case, we focus on sensitivity because it's critical for the bank to
-capture as many true positives (actual account closures) as possible. 
-High sensitivity ensures the bank can proactively retain these customers, 
-avoiding a potential loss for each customer who leaves.
-Threshold of 0.5 yields decent accuracy but falls short in maximizing 
-financial gain due to moderate sensitivity.
-Threshold of 0.2 boosts sensitivity, catching more customers who might leave, 
-but also increases false positives, where offers are made to customers who would
-stay regardless.
-Threshold of 0.8 sharply decreases sensitivity, reducing potential gains 
-significantly.
-Threshold of 0.28 strikes the best balance, leading to the highest financial 
-gain by achieving a good balance between sensitivity and precision and is hence the optimal solution.
+Without any offer, the bank would gain 67,100 on the validation set (dotted line). Using the model, the gain peaks at a threshold of 0.36 (77,810, about 16% more) and the curve is flat between roughly 0.25 and 0.45: the theoretical optimum of 0.30 gives 77,620. Lower thresholds send the offer to many customers who would have stayed, so the gain falls quickly below 0.1; higher thresholds miss more customers who leave. The default threshold of 0.5 gives 76,560 and catches only 56% of the customers who close their account, against 73% at 0.30.
+
+We therefore recommend a threshold around 0.3. Since the threshold is chosen on the same validation set used for model selection, the gain on new customers may be slightly lower.
