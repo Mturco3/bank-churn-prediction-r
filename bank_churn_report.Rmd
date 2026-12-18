@@ -140,27 +140,25 @@ ggplot(Data, aes(x = Gender, fill = as.factor(Closed_Account))) +
 
 ```{r, echo=FALSE, fig.height=7, fig.width=12}
 #MARITAL STATUS
-x <- table(addNA(Data$Marital_Status))
+x <- table(Data$Marital_Status)
 r = round(x/nrow(Data)*100, 2)
 s = paste( r, "%", sep = "")
-{pie(x = table(Data$Marital_Status), 
+marital_colors <- c(rgb(1,0,0,0.5),
+                    rgb(0,0,1,0.5),
+                    rgb(0,0,0.5,1),
+                    rgb(0.5,0.5,0.5,0.5))
+{pie(x = x,
      labels = s,
-     edges = 10000, 
+     edges = 10000,
      radius = 1,
-     init.angle = 90, 
-     col = c(rgb(1,0,0,0.5),
-             rgb(0,0,1,0.5),
-             rgb(0,0,0.5,1)
-     ),
+     init.angle = 90,
+     col = marital_colors,
      cex = 1)
   mtext("Marital Status", side = 3, cex = 1.5, line = 1)
-  legend("topright", 
-         pch = 15, 
-         col = c(rgb(1,0,0, .5),
-                 rgb(0,0,1,0.5),
-                 rgb(0,0, .5,1)
-         ),
-         c("Married", "Single", "Divorced"), cex = 1,
+  legend("topright",
+         pch = 15,
+         col = marital_colors,
+         legend = names(x), cex = 1,
          bty = "n")}
 
 ##Marital_Status-Closed_Account
@@ -168,7 +166,7 @@ s = paste( r, "%", sep = "")
 ggplot(Data, aes(x = Marital_Status, fill = as.factor(Closed_Account))) +
   geom_bar(position = "fill") +
   scale_fill_manual(values = c("0" = "lightgreen", "1" = "#FFFF99"), labels = c("Account Open", "Account Closed"), name = "") +
-  labs(title = "Proportion of Closed Accounts by Marital_Status", x = "Income Bin", y = "Proportion") +
+  labs(title = "Proportion of Closed Accounts by Marital_Status", x = "Marital_Status", y = "Proportion") +
   smaller_text_theme
 ```
 
@@ -180,28 +178,26 @@ education_table <- table(Data$Education_Level)
 r <- round(education_table / nrow(Data) * 100, 2)
 s <- paste(r, "%", sep = "")
 
-pie(x = education_table, 
+education_colors <- c(rgb(1,0,0,0.5),
+                      rgb(0,0,1,0.5),
+                      rgb(0,0,0.5,1),
+                      rgb(0.5,0.5,0,1),
+                      rgb(0.3,0,0.5,0.8),
+                      rgb(1,0.8,0,0.5),
+                      rgb(0.5,0.5,0.5,0.5))
+
+pie(x = education_table,
     labels = s,
-    edges = 10000, 
+    edges = 10000,
     radius = 1,
-    init.angle = 90, 
-    col = c(rgb(1,0,0,0.5),
-            rgb(0,0,1,0.5),
-            rgb(0,0,0.5,1),
-            rgb(0.5,0.5,0,1),
-            rgb(0.3,0,0.5,0.8),
-            rgb(1,0.8,0,0.5)),
+    init.angle = 90,
+    col = education_colors,
     cex = 1)
 mtext("Education Level", side = 3, cex = 1.5, line = 1) # side=3 is the top
-legend("topleft", 
-       pch = 15, 
-       col = c(rgb(1,0,0,0.5),
-               rgb(0,0,1,0.5),
-               rgb(0,0,0.5,1),
-               rgb(0.5,0.5,0,1),
-               rgb(0.3,0,0.5,0.8),
-               rgb(1,0.8,0,0.5)),
-       legend = levels(Data$Education_Level), cex = 1,
+legend("topleft",
+       pch = 15,
+       col = education_colors,
+       legend = names(education_table), cex = 1,
        bty = "n")
 
 ##Education_Level-Closed_Account
@@ -244,7 +240,7 @@ legend( x= -2.4, y = 1,
         legend = s2, cex = 1,
         bty = "n")
 
-##Card_Category-Customer_Age
+##Card_Category-Closed_Account
 ggplot(Data, aes(x = Card_Category, fill = as.factor(Closed_Account))) +
   geom_bar(position = "fill") +
   scale_fill_manual(values = c("0" = "lightgreen", "1" = "#FFFF99"), labels = c("Account Open", "Account Closed"), name = "") +
@@ -351,6 +347,8 @@ cat("Rows with NA before preprocessing:", rows_with_na, "\n")
 
 The dataset contains a considerable number of rows with missing values, predominantly within two variables. Discarding these rows would significantly reduce our dataset and potentially introduce bias by removing valuable information. Therefore, a preferable approach is to replace each 'Unknown' value with the mode of its respective variable. This strategy maintains the dataset's integrity and avoids the information loss that would occur with row deletion. The mode is the most frequent value in a variable, ensuring that we impute a statistically common category, which preserves the underlying distribution and relationships between variables. Moreover, using the mode for imputation is particularly suitable for categorical data, where mean or median replacements are not applicable
 
+To avoid information leaking from the validation and test data into the models, the modes are computed on the training split only (section 4) and then used to fill the missing values in the training, validation and test sets.
+
 ```{r}
 #Basic function to compute mode
 getSimpleMode <- function(x) {
@@ -359,26 +357,14 @@ getSimpleMode <- function(x) {
   return(mode_value)
 }
 
-
-for (var in categorical_variables) {
-  if (any(is.na(Data[[var]]))) {
-    Data[[var]][is.na(Data[[var]])] <- getSimpleMode(Data[[var]])
+#Fill the NA values of the categorical variables with modes computed on the training split
+imputeWithModes <- function(df, modes) {
+  for (var in names(modes)) {
+    df[[var]][is.na(df[[var]])] <- modes[[var]]
   }
+  return(df)
 }
 ```
-
-```{r echo=FALSE}
-# Sum the TRUE values by row to see how many NAs each row contains
-na_counts_per_row <- rowSums(is.na(Data))
-
-# Count how many rows have at least one NA
-rows_with_na <- sum(na_counts_per_row > 0)
-
-# Print the result
-cat("Rows with NA after preprocessing:", rows_with_na, "\n")
-
-```
-This strategy maintains the dataset's integrity and avoids the information loss that would occur with row deletion. The mode is the most frequent value in a variable, ensuring that we impute a statistically common category, which preserves the underlying distribution and relationships between variables. Moreover, using the mode for imputation is particularly suitable for categorical data, where mean or median replacements are not applicable.
 
 # 3 Logistic Regression Model to estimate effects of Income and Gender on Closed_Account
 
@@ -452,6 +438,13 @@ id_train <- sample(1:nrow(Data), size = 0.75*nrow(Data), replace = F)
 train_data <- Data[id_train,]
 val_data <- Data[-id_train,]
 
+# Modes of the categorical variables, computed on the training split only
+train_modes <- lapply(train_data[categorical_variables], getSimpleMode)
+train_data <- imputeWithModes(train_data, train_modes)
+val_data <- imputeWithModes(val_data, train_modes)
+
+cat("Rows with NA after imputation (train, validation):",
+    sum(!complete.cases(train_data)), sum(!complete.cases(val_data)), "\n")
 ```
 
 ```{r, echo=FALSE}
@@ -499,24 +492,36 @@ calculate_sensitivity <- function(true_values, predictions) {
 ```
 
 ```{r}
+# Scale the two predictors with the mean and standard deviation of the training split
+knn_vars <- c("Total_Trans_Amt", "Total_Trans_Ct")
+knn_train <- scale(train_data[, knn_vars])
+knn_val <- scale(val_data[, knn_vars],
+                 center = attr(knn_train, "scaled:center"),
+                 scale = attr(knn_train, "scaled:scale"))
+
 # Set a range for k
 k_values <- 1:25
 accuracy_scores <- numeric(length(k_values))
 sensitivity_scores <- numeric(length(k_values))
+specificity_scores <- numeric(length(k_values))
 
 # Loop over k values
 for (k in k_values) {
   set.seed(100) # for reproducibility
-  knn_pred <- knn(train = train_data[, c("Total_Trans_Amt", "Total_Trans_Ct")],
-                  test = val_data[, c("Total_Trans_Amt", "Total_Trans_Ct")],
+  knn_pred <- knn(train = knn_train,
+                  test = knn_val,
                   cl = train_data$Closed_Account,
                   k = k)
-  
+
   # Calculate accuracy
   accuracy_scores[k] <- sum(val_data$Closed_Account == knn_pred) / length(knn_pred)
-  # Calculate sensitivity
+  # Calculate sensitivity and specificity
   sensitivity_scores[k] <- calculate_sensitivity(val_data$Closed_Account, knn_pred)
+  specificity_scores[k] <- sum(val_data$Closed_Account == 0 & knn_pred == 0) / sum(val_data$Closed_Account == 0)
 }
+
+# Balanced accuracy weights both classes equally, which suits the imbalanced target
+balanced_accuracy_scores <- (sensitivity_scores + specificity_scores) / 2
 ```
 
 We can now plot and comment the result
@@ -529,36 +534,29 @@ plot(k_values, accuracy_scores, type = "b",
 ```
 
 ```{r, echo=FALSE}
-# Plot the accuracy scores as a function of k
-plot(k_values, sensitivity_scores, type = "b", 
+# Plot the sensitivity scores as a function of k
+plot(k_values, sensitivity_scores, type = "b",
      xlab = "Number of Neighbors (k)", ylab = "Sensitivity",
      main = "k-NN Model Sensitivity by Number of Neighbors")
 ```
 
 ```{r, echo=FALSE}
+# Plot the balanced accuracy scores as a function of k
+plot(k_values, balanced_accuracy_scores, type = "b",
+     xlab = "Number of Neighbors (k)", ylab = "Balanced accuracy",
+     main = "k-NN Model Balanced Accuracy by Number of Neighbors")
+```
 
-# For accuracy
-best_accuracy_k <- which.max(accuracy_scores)
-cat("The best number of neighbors for accuracy is:", best_accuracy_k, 
-    "with an accuracy of:", max(accuracy_scores), "\n")
-
-# Exclude the best to find the second best
-accuracy_scores[best_accuracy_k] <- NA
-second_best_accuracy_k <- which.max(accuracy_scores)
-cat("The second-best number of neighbors for accuracy is:", second_best_accuracy_k, 
-    "with an accuracy of:", max(accuracy_scores, na.rm = TRUE), "\n")
-
-# For sensitivity
-best_sensitivity_k <- which.max(sensitivity_scores)
-cat("The best number of neighbors for sensitivity is:", best_sensitivity_k, 
-    "with a sensitivity of:", max(sensitivity_scores), "\n")
-
-# Exclude the best to find the second best
-sensitivity_scores[best_sensitivity_k] <- NA
-second_best_sensitivity_k <- which.max(sensitivity_scores)
-cat("The second-best number of neighbors for sensitivity is:", second_best_sensitivity_k, 
-    "with a sensitivity of:", max(sensitivity_scores, na.rm = TRUE), "\n")
-
+```{r, echo=FALSE}
+# Chosen k: highest balanced accuracy on the validation set
+best_k <- which.max(balanced_accuracy_scores)
+cat("Best accuracy:", round(max(accuracy_scores), 4), "at k =", which.max(accuracy_scores), "\n")
+cat("Best sensitivity:", round(max(sensitivity_scores), 4), "at k =", which.max(sensitivity_scores), "\n")
+cat("Chosen k (highest balanced accuracy):", best_k, "\n",
+    "Balanced accuracy:", round(balanced_accuracy_scores[best_k], 4), "\n",
+    "Accuracy:", round(accuracy_scores[best_k], 4), "\n",
+    "Sensitivity:", round(sensitivity_scores[best_k], 4), "\n",
+    "Specificity:", round(specificity_scores[best_k], 4), "\n")
 ```
 Given the high imbalance in our dataset, we've prioritized sensitivity in our selection criteria because minimizing false negatives—thus reducing missed positives—is crucial for our analysis. Especially in a banking context, identifying a false positive (predicting a customer will leave who doesn't) is preferable to overlooking a false negative (failing to predict a customer's departure). Therefore, the plot suggests selecting the best k value based on sensitivity, which is our priority. Yet, the optimal choice likely involves balancing sensitivity with accuracy, favoring the former without disregarding the latter.
 
@@ -777,9 +775,11 @@ Hence, we proceed in building our model:
 
 ```{r}
 
-# Validation data is scaled as the train data
+# Validation data is scaled with the mean and standard deviation of the train data
 val_data_Numerical = val_data[numerical_variables] 
-val_data_Numerical_Scaled= scale(val_data_Numerical)
+val_data_Numerical_Scaled = scale(val_data_Numerical,
+                                  center = attr(train_data_Numerical_Scaled, "scaled:center"),
+                                  scale = attr(train_data_Numerical_Scaled, "scaled:scale"))
 
 # Predicting scores for the validation and test set using the PCA model
 pca_data_train <- predict(pca, train_data_Numerical_Scaled)
@@ -906,7 +906,12 @@ roc_out_pca <- pROC::roc(val_data$Closed_Account,
                           auc.polygon.col = "#FFFF99",
                           print.auc = T)
 
-
+cat("Validation AUC - AIC model:", round(pROC::auc(roc_out_aic1), 4), "
+",
+    "Validation AUC - BIC model:", round(pROC::auc(roc_out_bic1), 4), "
+",
+    "Validation AUC - PCA model:", round(pROC::auc(roc_out_pca), 4), "
+")
 ```
 The model shows a slightly reduced performance on the validation compared with the test set, which is a common occurrence in predictive modeling. However, this minor difference is not significant and points out model's strong generalization capabilities. Such generalization is crucial since it means the model doesn't just memorize the training data, but it rather learns the underlying patterns, enabling it to maintain accuracy when applied to new datasets. A significant performance drop on the validation set would signal overfitting, while the close performance metrics between the two sets in this case suggest that the model has achieved a desirable balance, neither overfitting nor underfitting. It is then capable of providing with consistent predictions on both familiar and unfamiliar data.
 
@@ -935,20 +940,17 @@ We need to remove the Unknown values in the same way we have done for the traini
 #Rename missing values with NA notation
 TestData[TestData == 'Unknown'] <- NA
 
-for (var in categorical_variables) {
-  if (any(is.na(TestData[[var]]))) {
-    TestData[[var]][is.na(TestData[[var]])] <- getSimpleMode(TestData[[var]])
-  }
-}
-
-##substitute the type of the variables from "ch" to "num" and "factor"
+##substitute the type of the variables from "ch" to "num" and "factor" (same levels as the training data)
 for (var in numerical_variables) {
   TestData[[var]] = as.numeric(TestData[[var]])
 }
 
 for (var in categorical_variables) {
-  TestData[[var]] = as.factor(TestData[[var]])
+  TestData[[var]] = factor(TestData[[var]], levels = levels(train_data[[var]]))
 }
+
+# Missing values are filled with the modes of the training split
+TestData <- imputeWithModes(TestData, train_modes)
 ```
 
 # Predictions for the observations in the Test set
@@ -972,41 +974,37 @@ write.csv(predicted_prob, "Outputs/my_prob.csv", row.names = F)
 First of all, a set of thresholds will be used to perform a greedy search for the optimal value. Then, the function calculate_metrics is set up to apply each threshold to the model's predicted probabilities. For each threshold, it calculates the predicted binary outcomes (1 for event occurrence, 0 for non-occurrence) and constructs a confusion matrix to tabulate the true positives, true negatives, false positives, and false negatives.
 The function performance metrics computes in addittion key performance metrics such as accuracy, precision, recall (sensitivity), and F1 score to evaluate the model's performance at each threshold.
 ```{r, warning=FALSE}
-# Thresholds choices
-thresholds <- c(0.5, 0.2, 0.8, 0.28) 
+# Thresholds choices: a fine grid between 0.01 and 0.99
+thresholds <- round(seq(0.01, 0.99, by = 0.01), 2)
+
+# Predicted probabilities of the best model on the validation set
+prob_out_best <- predict(best_model, newdata = val_data, type = "response")
+actual <- val_data$Closed_Account
 
 # Function to calculate metrics and financial outcome
 calculate_metrics <- function(tt) {
-  prob_out_best <- predict(logit_fit_bic1, newdata = val_data, type = "response")
-  pred_out_best_binary <- ifelse(prob_out_best > tt, 1, 0)
-  conf_matrix <- table(Predicted = pred_out_best_binary, 
-                       Actual = val_data$Closed_Account)
-  
-# Extracting elements from the confusion matrix
-TP <- conf_matrix["1", "1"]
-TN <- conf_matrix["0", "0"]
-FP <- conf_matrix["1", "0"]
-FN <- conf_matrix["0", "1"]
-  
-# Calculating financial outcome
-gain_TP <- TP * 50
-gain_TN <- TN * 20
-loss_FP <- FP * (-20)
-loss_FN <- FN * (-50)
-tot_outcome <- gain_TP + gain_TN + loss_FP + loss_FN
-  
-# Calculating metrics
-accuracy <- (TP + TN) / sum(conf_matrix)
-precision <- TP / (TP + FP)
-recall <- TP / (TP + FN)
-F1_score <- 2 * (precision * recall) / (precision + recall)
-  
-cat("Threshold: ", tt, "\n",
-    "Financial Gain: ", tot_outcome, "\n",
-    "Accuracy: ", accuracy, "\n",
-    "Precision: ", precision, "\n",
-    "Recall (Sensitivity): ", recall, "\n",
-    "F1 Score: ", F1_score, "\n\n")
+  predicted <- ifelse(prob_out_best > tt, 1, 0)
+
+  # Elements of the confusion matrix
+  TP <- sum(predicted == 1 & actual == 1)
+  TN <- sum(predicted == 0 & actual == 0)
+  FP <- sum(predicted == 1 & actual == 0)
+  FN <- sum(predicted == 0 & actual == 1)
+
+  # Financial outcome: every customer who receives the offer stays (+20),
+  # a customer without the offer either stays (+50) or closes the account (-50)
+  tot_outcome <- 20 * (TP + FP) + 50 * TN - 50 * FN
+
+  # Metrics
+  precision <- ifelse(TP + FP > 0, TP / (TP + FP), NA)
+  recall <- TP / (TP + FN)
+
+  data.frame(Threshold = tt,
+             Financial_Gain = tot_outcome,
+             Accuracy = (TP + TN) / length(actual),
+             Precision = precision,
+             Recall = recall,
+             F1_Score = 2 * precision * recall / (precision + recall))
 }
 ```
 
@@ -1015,9 +1013,26 @@ We can then shows the result and comment them:
 ```{r, warning=FALSE}
 
 # Calculate metrics for each threshold
-for (tt in thresholds) {
-  calculate_metrics(tt)
-}
+threshold_results <- do.call(rbind, lapply(thresholds, calculate_metrics))
+best_threshold <- threshold_results$Threshold[which.max(threshold_results$Financial_Gain)]
+
+# Benchmark: no customer receives the offer
+no_offer_gain <- 50 * sum(actual == 0) - 50 * sum(actual == 1)
+cat("Financial gain without any offer:", no_offer_gain, "
+")
+cat("Threshold with the highest financial gain:", best_threshold, "
+
+")
+
+# Metrics for a few reference thresholds and the best one
+print(round(threshold_results[threshold_results$Threshold %in% c(0.2, 0.3, 0.5, 0.8, best_threshold), ], 4),
+      row.names = FALSE)
+
+plot(threshold_results$Threshold, threshold_results$Financial_Gain, type = "l", lwd = 2,
+     xlab = "Threshold", ylab = "Financial gain (validation set)",
+     main = "Financial Gain by Classification Threshold")
+abline(v = best_threshold, lty = 2, col = "red")
+abline(h = no_offer_gain, lty = 3)
 
 ```
 In our case, we focus on sensitivity because it's critical for the bank to
