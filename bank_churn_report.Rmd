@@ -11,7 +11,7 @@ output:
 
 The dataset contains information about bank customers. The goal is to predict whether a customer will close his credit card account, in that case the bank may try to propose more convenient services and prevent the client from leaving the bank.
 
-This report is our group midterm project for the Data Analysis for Business course at LUISS (2024). Part I covers data cleaning, exploratory analysis, logistic regression, k-NN, model selection with respect to the AUC and the choice of the classification threshold. The text and code were revised in 2026 to fix errors in the original submission.
+This report is our group midterm project for the Data Analysis for Business course at LUISS (2024). Part I covers data cleaning, exploratory analysis, logistic regression, k-NN, model selection with respect to the AUC and the choice of the classification threshold. Part II groups the customers of a wholesale retailer by their purchases with k-means and hierarchical clustering. The text and code were revised in 2026 to fix errors in the original submission.
 
 # Setup
 
@@ -24,6 +24,7 @@ library(corrplot)
 library(class)
 library(pROC)
 library(RColorBrewer)
+library(cluster)
 
 ```
 
@@ -1013,3 +1014,113 @@ abline(h = no_offer_gain, lty = 3)
 Without any offer, the bank would gain 67,100 on the validation set (dotted line). Using the model, the gain peaks at a threshold of 0.36 (77,810, about 16% more) and the curve is flat between roughly 0.25 and 0.45: the theoretical optimum of 0.30 gives 77,620. Lower thresholds send the offer to many customers who would have stayed, so the gain falls quickly below 0.1; higher thresholds miss more customers who leave. The default threshold of 0.5 gives 76,560 and catches only 56% of the customers who close their account, against 73% at 0.30.
 
 We therefore recommend a threshold around 0.3. Since the threshold is chosen on the same validation set used for model selection, the gain on new customers may be slightly lower.
+# Part II: Clustering
+
+The purchases data contains the annual spending of 440 customers of a Portuguese wholesale retailer in six product categories. Using only these six quantitative variables, the goal is to find groups of customers with similar purchasing behaviour (question 7) and to check whether the groups match the business sector of the customers, given by Channel (question 8).
+
+## 7 Data preparation
+
+```{r}
+Purchases = read.csv("data/raw/purchases.csv")
+spending_variables <- c("Fresh", "Milk", "Grocery", "Frozen", "Detergents_Paper", "Delicatessen")
+
+summary(Purchases[spending_variables])
+```
+
+Spending is strongly right-skewed: in every category the mean is well above the median and the largest values are many times the median. With distances computed on the raw values, a handful of very large customers would dominate the clustering. We therefore take the logarithm of each variable (all values are positive) and then standardise it, so that every category weighs the same.
+
+```{r}
+Purchases_Scaled <- scale(log(Purchases[spending_variables]))
+```
+
+## 7.1 k-means
+
+We run k-means for k from 2 to 8 (25 random starts each) and compare the total within-cluster sum of squares and the average silhouette width.
+
+```{r, fig.height=4, fig.width=10}
+k_range <- 2:8
+wss_scores <- numeric(length(k_range))
+silhouette_scores <- numeric(length(k_range))
+purchases_dist <- dist(Purchases_Scaled)
+
+set.seed(1)
+for (i in seq_along(k_range)) {
+  km <- kmeans(Purchases_Scaled, centers = k_range[i], nstart = 25)
+  wss_scores[i] <- km$tot.withinss
+  silhouette_scores[i] <- mean(silhouette(km$cluster, purchases_dist)[, "sil_width"])
+}
+
+par(mfrow = c(1, 2))
+plot(k_range, wss_scores, type = "b", xlab = "Number of clusters (k)", ylab = "Within-cluster sum of squares", main = "Elbow method")
+plot(k_range, silhouette_scores, type = "b", xlab = "Number of clusters (k)", ylab = "Average silhouette width", main = "Silhouette")
+par(mfrow = c(1, 1))
+
+round(data.frame(k = k_range, WSS = wss_scores, Silhouette = silhouette_scores), 3)
+```
+
+The within-cluster sum of squares decreases smoothly without a clear elbow, while the average silhouette width is highest for k = 2. We therefore keep two clusters and describe them by their median spending:
+
+```{r}
+set.seed(1)
+kmeans_2 <- kmeans(Purchases_Scaled, centers = 2, nstart = 25)
+
+aggregate(Purchases[spending_variables], by = list(Cluster = kmeans_2$cluster), FUN = median)
+table(Cluster = kmeans_2$cluster)
+```
+
+## 7.2 Hierarchical clustering
+
+We compare two dissimilarity measures. The Euclidean distance groups customers who spend similar amounts; we combine it with Ward's linkage, which merges the clusters that least increase the within-cluster variance. The dissimilarity 1 - correlation between two customers' spending profiles groups customers who split their budget across categories in a similar way, whatever their total spending; since Ward's method assumes Euclidean distances, we combine it with average linkage.
+
+```{r, fig.height=5, fig.width=10}
+hc_euclidean <- hclust(purchases_dist, method = "ward.D2")
+hc_correlation <- hclust(as.dist(1 - cor(t(Purchases_Scaled))), method = "average")
+
+par(mfrow = c(1, 2))
+plot(hc_euclidean, labels = FALSE, hang = -1, main = "Euclidean distance, Ward linkage", xlab = "", sub = "")
+rect.hclust(hc_euclidean, k = 2, border = "red")
+plot(hc_correlation, labels = FALSE, hang = -1, main = "1 - correlation, average linkage", xlab = "", sub = "")
+rect.hclust(hc_correlation, k = 2, border = "red")
+par(mfrow = c(1, 1))
+
+hc_euclidean_2 <- cutree(hc_euclidean, k = 2)
+hc_correlation_2 <- cutree(hc_correlation, k = 2)
+```
+
+To compare them with k-means, we cut both dendrograms into two clusters.
+
+## 8 Clusters and business sector
+
+We now compare the cluster labels with Channel. Besides the confusion matrices, we measure the association with the adjusted Rand index (ARI), which is 1 when the two partitions coincide and close to 0 when they agree only by chance, and with the share of customers whose cluster matches the majority Channel of that cluster.
+
+```{r}
+# Adjusted Rand index between two partitions
+adjustedRandIndex <- function(labels_a, labels_b) {
+  tab <- table(labels_a, labels_b)
+  pairs_total <- choose(sum(tab), 2)
+  pairs_both <- sum(choose(tab, 2))
+  pairs_a <- sum(choose(rowSums(tab), 2))
+  pairs_b <- sum(choose(colSums(tab), 2))
+  expected <- pairs_a * pairs_b / pairs_total
+  return((pairs_both - expected) / ((pairs_a + pairs_b) / 2 - expected))
+}
+
+cluster_labels <- list(kmeans = kmeans_2$cluster,
+                       hierarchical_euclidean = hc_euclidean_2,
+                       hierarchical_correlation = hc_correlation_2)
+
+for (method in names(cluster_labels)) {
+  cat("\n", method, "\n")
+  print(table(Cluster = cluster_labels[[method]], Channel = Purchases$Channel))
+}
+
+data.frame(ARI = round(sapply(cluster_labels, adjustedRandIndex, labels_b = Purchases$Channel), 3),
+           Agreement = round(sapply(cluster_labels, function(labels) {
+             tab <- table(labels, Purchases$Channel)
+             sum(apply(tab, 1, max)) / sum(tab)
+           }), 3))
+```
+
+All three methods find one cluster made mostly of Retail customers and one made mostly of Food Service customers. k-means gives the closest match: 86% of the customers fall in the cluster that corresponds to their Channel and the ARI is 0.51. The two hierarchical methods agree slightly less with Channel (ARI 0.42 with the Euclidean distance and 0.35 with 1 - correlation). The cluster medians show the difference between the two groups: the Retail-like cluster spends much more on Milk, Grocery and Detergents_Paper, while the Food Service-like cluster spends more on Fresh and Frozen products.
+
+Units in the same business sector therefore tend to have similar spending profiles, but the match is far from perfect: in every method a sizeable group of Food Service customers (between 54 and 82) spends like the Retail customers, while almost all Retail customers fall in the Retail-like cluster.
